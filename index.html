@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Generation Is Not Pixel Reconstruction — GiR</title>
+<meta name="description" content="GiR separates scene-state generation (17 tokens) from one-pass stochastic RGB rendering, reaching 2.31 FID on ImageNet-256 (2.23 with GiR-L) and 2.02 FID on ImageNet-512 without retraining the prior.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' rx='5' fill='%234c2882'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23f1e7ff'/%3E%3C/svg%3E" type="image/svg+xml">
+<link rel="stylesheet" href="static/css/style.css?v=20261231r">
+</head>
+<body>
+
+<nav class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="#top">GiR</a>
+    <div class="nav-links">
+      <a href="#live" class="nav-cta">Live Demo</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#traversal">State SLERP</a>
+      <a href="#control">Noise Control</a>
+      <a href="#transfer">256→512 (3×/class)</a>
+      <a href="#encoders">Encoders &amp; Video</a>
+      <a href="#idea">Granularity</a>
+      <a href="#comparison">Benchmark</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ============================================================ HERO & GALLERY -->
+<div class="container hero wide" id="top">
+  <div class="hero-header">
+    <p class="eyebrow">Generative Image Rendering (GiR)</p>
+    <h1 class="title">Image Generation Is Not Pixel Reconstruction</h1>
+    <p class="subtitle">Generate a 17-token scene state, then sample sharp RGB pixels in one forward pass from a single frozen visual encoder.</p>
+    <p class="authors">
+      <span class="author"><a href="https://kamwoh.github.io/" target="_blank" rel="noopener">Kam Woh Ng</a><sup>1</sup></span>,
+      <span class="author"><a href="https://my.linkedin.com/in/hew-zhong-ken-8b578b1b9" target="_blank" rel="noopener">Zhong Ken Hew</a><sup>2</sup></span>,
+      <span class="author"><a href="http://www.cs-chan.com/" target="_blank" rel="noopener">Chee Seng Chan</a><sup>2</sup></span>
+    </p>
+    <p class="affiliations"><span><sup>1</sup>Independent Researcher</span><span><sup>2</sup>Universiti Malaya</span></p>
+
+    <div class="links">
+      <a class="button ghost" aria-disabled="true"><svg class="arxiv" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 246.978 110.119"><path d="M492.976,269.5l24.36-29.89c1.492-1.989,2.2-3.03,1.492-4.723a5.142,5.142,0,0,0-4.481-3.161h0a4.024,4.024,0,0,0-3.008,1.108L485.2,261.094Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M526.273,325.341,493.91,287.058l-.972,1.033-7.789-9.214-7.743-9.357-4.695,5.076a4.769,4.769,0,0,0,.015,6.53L520.512,332.2a3.913,3.913,0,0,0,3.137,1.192,4.394,4.394,0,0,0,4.027-2.818C528.4,328.844,527.6,327.133,526.273,325.341Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M479.215,288.087l6.052,6.485L458.714,322.7a2.98,2.98,0,0,1-2.275,1.194,3.449,3.449,0,0,1-3.241-2.144c-.513-1.231.166-3.15,1.122-4.168l.023-.024.021-.026,24.851-29.448m-.047-1.882-25.76,30.524c-1.286,1.372-2.084,3.777-1.365,5.5a4.705,4.705,0,0,0,4.4,2.914,4.191,4.191,0,0,0,3.161-1.563l27.382-29.007-7.814-8.372Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M427.571,255.154c1.859,0,3.1,1.24,3.985,3.453,1.062-2.213,2.568-3.453,4.694-3.453h14.878a4.062,4.062,0,0,1,4.074,4.074v7.828c0,2.656-1.327,4.074-4.074,4.074-2.656,0-4.074-1.418-4.074-4.074V263.3H436.515a2.411,2.411,0,0,0-2.656,2.745v27.188h10.007c2.658,0,4.074,1.329,4.074,4.074s-1.416,4.074-4.074,4.074h-26.39c-2.659,0-3.986-1.328-3.986-4.074s1.327-4.074,3.986-4.074h8.236V263.3h-7.263c-2.656,0-3.985-1.329-3.985-4.074,0-2.658,1.329-4.074,3.985-4.074Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M539.233,255.154c2.656,0,4.074,1.416,4.074,4.074v34.007h10.1c2.746,0,4.074,1.329,4.074,4.074s-1.328,4.074-4.074,4.074H524.8c-2.656,0-4.074-1.328-4.074-4.074s1.418-4.074,4.074-4.074h10.362V263.3h-8.533c-2.744,0-4.073-1.329-4.073-4.074,0-2.658,1.329-4.074,4.073-4.074Zm4.22-17.615a5.859,5.859,0,1,1-5.819-5.819A5.9,5.9,0,0,1,543.453,237.539Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M605.143,259.228a4.589,4.589,0,0,1-.267,1.594L590,298.9a3.722,3.722,0,0,1-3.721,2.48h-5.933a3.689,3.689,0,0,1-3.808-2.48l-15.055-38.081a3.23,3.23,0,0,1-.355-1.594,4.084,4.084,0,0,1,4.164-4.074,3.8,3.8,0,0,1,3.718,2.656l14.348,36.134,13.9-36.134a3.8,3.8,0,0,1,3.72-2.656A4.084,4.084,0,0,1,605.143,259.228Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M390.61,255.154c5.018,0,8.206,3.312,8.206,8.4v37.831H363.308a4.813,4.813,0,0,1-5.143-4.929V283.427a8.256,8.256,0,0,1,7-8.148l25.507-3.572v-8.4H362.306a4.014,4.014,0,0,1-4.141-4.074c0-2.87,2.143-4.074,4.355-4.074Zm.059,38.081V279.942l-24.354,3.4v9.9Z" transform="translate(-358.165 -223.27)" fill="currentColor"/><path d="M448.538,224.52h.077c1,.024,2.236,1.245,2.589,1.669l.023.028.024.026,46.664,50.433a3.173,3.173,0,0,1-.034,4.336l-4.893,5.2-6.876-8.134L446.652,230.4c-1.508-2.166-1.617-2.836-1.191-3.858a3.353,3.353,0,0,1,3.077-2.02m0-1.25a4.606,4.606,0,0,0-4.231,2.789c-.705,1.692-.2,2.88,1.349,5.1l39.493,47.722,7.789,9.214,5.853-6.221a4.417,4.417,0,0,0,.042-6.042L452.169,225.4s-1.713-2.08-3.524-2.124Z" transform="translate(-358.165 -223.27)" fill="currentColor"/></svg>Paper (soon)</a>
+      <a class="button accent-btn" href="#live">Run in browser</a>
+      <a class="button ghost" href="#transfer">256→512 (3×/class)</a>
+      <a class="button ghost" href="#encoders">Encoders &amp; Video</a>
+      <a class="button ghost" href="#bibtex">BibTeX</a>
+      <a class="button ghost" aria-disabled="true">Code (soon)</a>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi-card accent">
+        <div class="kpi-val">2.31 / 2.23 FID</div>
+        <div class="kpi-lbl">ImageNet-256 (GiR-B / GiR-L)</div>
+      </div>
+      <div class="kpi-card accent">
+        <div class="kpi-val">2.02 FID</div>
+        <div class="kpi-lbl">ImageNet-512 (0 prior retraining)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">310–786 img/s</div>
+        <div class="kpi-lbl">1× RTX 4090 (5–12× &lt; SD-VAE decode)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-val">17 tokens</div>
+        <div class="kpi-lbl">Pooled [CLS] + 4×4 scene state</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paradigm comparison + collapsible full abstract -->
+  <div class="paradigm-box">
+    <div class="paradigm-grid">
+      <div class="p-row head">
+        <span>Paradigm</span>
+        <span>Representation</span>
+        <span>Decoder</span>
+        <span>Decode</span>
+      </div>
+      <div class="p-row">
+        <span><b>Latent VAE</b> <small>(LDM, DiT, SiT)</small></span>
+        <span>Reconstructive grid</span>
+        <span>Deterministic (620 GFLOPs)</span>
+        <span>1 pass</span>
+      </div>
+      <div class="p-row">
+        <span><b>Feature AE</b> <small>(RAE, PoolDINO)</small></span>
+        <span>Frozen / pooled grid</span>
+        <span>Deterministic ViT-XL</span>
+        <span>1 pass</span>
+      </div>
+      <div class="p-row">
+        <span><b>Generative Decoders</b> <small>(RCG, RepTok)</small></span>
+        <span>Compact token(s)</span>
+        <span>Stochastic diffusion / flow</span>
+        <span>Multi-step</span>
+      </div>
+      <div class="p-row ours">
+        <span><b>GiR (Ours)</b></span>
+        <span><b>Pooled scene grid (17 tokens)</b></span>
+        <span><b>Stochastic DiT (49.5 GFLOPs)</b></span>
+        <span><b>1 pass</b></span>
+      </div>
+    </div>
+
+    <div class="tldr-row">
+      <p class="tldr-text"><b>Main idea:</b> Reconstructing a photograph requires storing every ripple and blade of grass. Generating a new image only requires encoding global layout and sampling plausible local detail.</p>
+      <div class="tldr-actions">
+        <button class="button ghost sm" data-more="more-abstract" data-label="Read full abstract ▾" data-open-label="Hide abstract ▴" aria-expanded="false" type="button">Read full abstract ▾</button>
+        <button class="button ghost sm" data-more="more-arch" data-label="Show architecture ▾" data-open-label="Hide architecture ▴" aria-expanded="false" type="button">Show architecture ▾</button>
+      </div>
+    </div>
+    <div id="more-abstract" class="abstract-collapse" hidden>
+      <p class="abstract">Most latent image generators model representations learned for pixel reconstruction, preserving image-specific fine details. Yet <i>image generation is not pixel reconstruction</i>, as many realizations of these details remain plausible once global scene structure is established. Leaving such details unspecified allows a generative prior to operate on a coarser representation with far fewer tokens per sampling step. How much spatial structure must this representation retain for a stochastic decoder to render diverse, scene-consistent images in one forward pass? Guided by the principle <i>generate the scene, then render the details</i>, we introduce <b>GiR</b> (<i>Generative Image Rendering</i>), which uses one frozen visual encoder in two complementary roles. Its global token and average-pooled final features define a compact scene state modeled by an independently trained <i>State Prior</i> via Flow Matching. Its unpooled intermediate features supervise a one-pass stochastic <i>Generative Renderer</i> through a feature-space Energy Score, encouraging diverse realizations from one reference photograph per state. Under a fixed prior budget on ImageNet-256, finer spatial grids improve rendering FID on encoded states, yet a coarse 4×4 grid achieves the best end-to-end generation FID. On this compact state, <b>GiR-B</b> reaches <b>2.31 FID</b> using about one-fifth the FLOPs of an SD-VAE decoding pass alone, and four epochs of renderer-only fine-tuning transfer the frozen prior to ImageNet-512 at <b>2.02 FID</b>.</p>
+    </div>
+    <div id="more-arch" class="abstract-collapse arch-collapse" hidden>
+      <div class="arch-formula">
+        <div class="af-item"><span class="af-top">Pooled final features (17 tokens)</span><span class="af-sub">Target for the State Prior</span></div>
+        <span class="af-plus">+</span>
+        <div class="af-item"><span class="af-top">Unpooled mid-layer Φ features</span><span class="af-sub">Supervision for the Renderer</span></div>
+        <span class="af-plus">+</span>
+        <div class="af-item accent"><span class="af-top">Energy Score</span><span class="af-sub">Sharp detail diversity</span></div>
+      </div>
+      <img class="clean-img zoomable" src="static/figures/architecture.webp?v=20261231k" alt="GiR two-stage training and inference architecture">
+      <p class="caption arch-cap"><b>Overview of GiR.</b> <b>(a)</b> With frozen Φ, a one-pass Generative Renderer trains on pooled states <i>s</i> via an Energy Score across <i>m</i> draws, and a State Prior trains independently on cached states. <b>(b)</b> At inference, Φ is dropped: the prior samples <i>ŝ</i> and <i>G<sub>θ</sub></i> renders RGB in one pass (click diagram to zoom).</p>
+    </div>
+  </div>
+
+  <!-- Generated RGB Gallery -->
+  <div id="gallery" class="gallery-showcase">
+    <div class="demo-top" style="margin-bottom: 0.7rem;">
+      <div>
+        <div class="demo-kicker">Generated RGB samples · Click any tile to zoom</div>
+        <div class="pill-bar">
+          <button class="pill-btn active" data-gal-tier="xl" type="button">GiR-XL (DINOv3-B/16)</button>
+          <button class="pill-btn" data-gal-tier="base" type="button">GiR-B (DINOv2-S/14)</button>
+        </div>
+      </div>
+      <div class="pill-bar compact" id="gal-cat-bar">
+        <button class="pill-btn active" data-gal-cat="all" type="button">All (32)</button>
+        <button class="pill-btn" data-gal-cat="wildlife" type="button">Wildlife (8)</button>
+        <button class="pill-btn" data-gal-cat="birds" type="button">Birds &amp; Marine (8)</button>
+        <button class="pill-btn" data-gal-cat="places" type="button">Places (8)</button>
+        <button class="pill-btn" data-gal-cat="everyday" type="button">Food &amp; Objects (8)</button>
+      </div>
+    </div>
+
+    <div id="gal-xl-grid" class="gal-grid-32">
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/golden_retriever.webp?v=20261231c" alt="Golden Retriever"><span>Golden Retriever</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/bengal_tiger.webp?v=20261231c" alt="Bengal Tiger"><span>Bengal Tiger</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/giant_panda.webp?v=20261231c" alt="Giant Panda"><span>Giant Panda</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/red_fox.webp?v=20261231c" alt="Red Fox"><span>Red Fox</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/arctic_wolf.webp?v=20261231c" alt="Arctic Wolf"><span>Arctic Wolf</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/pembroke_corgi.webp?v=20261231c" alt="Pembroke Corgi"><span>Pembroke Corgi</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/lesser_panda.webp?v=20261231c" alt="Red Panda"><span>Red Panda</span></figure>
+      <figure class="gal-tile" data-cat="wildlife"><img class="zoomable" src="static/figures/gallery_xl/african_lion.webp?v=20261231c" alt="African Lion"><span>African Lion</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/scarlet_macaw.webp?v=20261231c" alt="Scarlet Macaw"><span>Scarlet Macaw</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/peacock.webp?v=20261231c" alt="Peacock"><span>Peacock</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/flamingo.webp?v=20261231c" alt="Flamingo"><span>Flamingo</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/toucan.webp?v=20261231c" alt="Toucan"><span>Toucan</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/bald_eagle.webp?v=20261231c" alt="Bald Eagle"><span>Bald Eagle</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/monarch.webp?v=20261231c" alt="Monarch Butterfly"><span>Monarch Butterfly</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/tree_frog.webp?v=20261231c" alt="Tree Frog"><span>Tree Frog</span></figure>
+      <figure class="gal-tile" data-cat="birds"><img class="zoomable" src="static/figures/gallery_xl/coral_reef.webp?v=20261231c" alt="Coral Reef"><span>Coral Reef</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/volcano.webp?v=20261231c" alt="Erupting Volcano"><span>Erupting Volcano</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/snowy_alp.webp?v=20261231c" alt="Snowy Alp"><span>Snowy Alp</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/castle.webp?v=20261231c" alt="Medieval Castle"><span>Medieval Castle</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/lighthouse.webp?v=20261231c" alt="Beacon Lighthouse"><span>Beacon Lighthouse</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/cliff.webp?v=20261231c" alt="Coastal Cliff"><span>Coastal Cliff</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/lakeside.webp?v=20261231c" alt="Mountain Lakeside"><span>Mountain Lakeside</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/balloon.webp?v=20261231c" alt="Hot Air Balloon"><span>Hot Air Balloon</span></figure>
+      <figure class="gal-tile" data-cat="places"><img class="zoomable" src="static/figures/gallery_xl/seashore.webp?v=20261231c" alt="Tropical Seashore"><span>Tropical Seashore</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/strawberry.webp?v=20261231c" alt="Strawberries"><span>Strawberries</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/espresso.webp?v=20261231c" alt="Espresso"><span>Espresso</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/cheeseburger.webp?v=20261231c" alt="Cheeseburger"><span>Cheeseburger</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/ice_cream.webp?v=20261231c" alt="Ice Cream"><span>Ice Cream</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/bell_pepper.webp?v=20261231c" alt="Bell Pepper"><span>Bell Pepper</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/golden_dome.webp?v=20261231c" alt="Dome Cathedral"><span>Dome Cathedral</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/sports_car.webp?v=20261231c" alt="Sports Car"><span>Sports Car</span></figure>
+      <figure class="gal-tile" data-cat="everyday"><img class="zoomable" src="static/figures/gallery_xl/daisy.webp?v=20261231c" alt="Oxeye Daisy"><span>Oxeye Daisy</span></figure>
+    </div>
+  </div>
+
+  <div class="uncurated-banner">
+    <span class="uncurated-dot"></span>
+    <span>Gallery tiles above come from GiR-XL (1.49 rFID / 2.25 gFID) and GiR-B (2.31 gFID). Diagnostic panels, multi-grid decodes, real-video checks, and robotics clips below use fixed evaluation seeds on held-out inputs with no cherry-picking.</span>
+  </div>
+</div>
+
+<!-- ============================================================ #1 LIVE IN-BROWSER DEMO -->
+<div class="container main wide first" id="live">
+  <div class="sec-head-flex">
+    <div>
+      <p class="eyebrow">Client-Side Inference</p>
+      <h1>Run GiR in your browser</h1>
+    </div>
+    <div class="metric-chips">
+      <span class="m-chip highlight" id="live-hw-badge">Checking accelerator…</span>
+      <span class="m-chip" id="live-weight-badge">Model: <b>GiR-B INT8</b> (2.31 FID)</span>
+    </div>
+  </div>
+  <p class="text">Run GiR-B (2.31 FID: 17-token DiT-B State Prior + 80-ep Multi-Grid DiT-B/16 Renderer) locally in your browser via WebGPU or WASM SIMD128. Pick any of the 1,000 ImageNet classes to sample a scene state ŝ and render a 256×256 image, then re-roll patch noise <i>w</i> to sample distinct local details without rerunning the prior.</p>
+
+  <div class="studio-shell">
+    <div class="studio-left">
+      <div class="studio-stage" id="studio-stage">
+        <canvas id="gir-canvas" width="256" height="256"></canvas>
+        <div class="studio-busy-pill" id="studio-busy-pill"><span class="spin-ring"></span><span id="studio-busy-lbl">Running…</span></div>
+        <span class="studio-corner-tag" id="studio-corner-tag">Preview · Click Generate</span>
+      </div>
+
+      <div class="studio-progress" id="studio-progress-strip">
+        <div class="sp-row">
+          <span class="sp-dot" id="studio-dot"></span>
+          <span class="sp-txt" id="studio-status-text">Ready — click Generate to load GiR-B (2.31 FID)</span>
+          <span class="sp-time" id="studio-timer">0.0s</span>
+        </div>
+        <div class="sp-track"><div class="sp-fill" id="studio-bar-fill" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="studio-right">
+
+      <div class="ctrl-group">
+        <div class="ctrl-label-row">
+          <label for="live-class-search">1. Choose class (ImageNet-1K)</label>
+          <span class="ctrl-hint" id="live-cls-id-lbl">Class #985</span>
+        </div>
+        <div class="class-picker-row">
+          <input id="live-class-search" class="studio-input" type="text" placeholder="Filter 1,000 classes (corgi, volcano, macaw…)" autocomplete="off">
+          <select id="live-class-select" class="studio-select" aria-label="ImageNet-1K class">
+            <option value="985">985 · daisy</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label-row"><span>2. Seeds &amp; generation</span></div>
+        <div class="seed-grid-2">
+          <div class="seed-field">
+            <label for="live-seed-s">Scene seed (<i>ŝ</i>)</label>
+            <div class="seed-input-wrap">
+              <input id="live-seed-s" class="studio-input seed-input" type="number" min="0" max="999999999" step="1" value="42">
+              <button class="pill-btn seed-rand-btn" id="btn-rand-s" type="button" title="Random scene seed">Rand</button>
+            </div>
+          </div>
+          <div class="seed-field">
+            <label for="live-seed-w">Noise seed (<i>w</i>)</label>
+            <div class="seed-input-wrap">
+              <input id="live-seed-w" class="studio-input seed-input" type="number" min="0" max="999999999" step="1" value="42">
+              <button class="pill-btn seed-rand-btn" id="btn-rand-w" type="button" title="Random patch noise seed">Rand</button>
+            </div>
+          </div>
+        </div>
+        <div class="action-row" style="margin-top:0.6rem;">
+          <button class="button accent-btn" id="btn-live-gen" type="button"><span class="btn-spin" hidden></span><span class="btn-txt">Generate scene</span></button>
+          <button class="button ghost" id="btn-live-reroll" type="button">Re-roll <i>w</i></button>
+        </div>
+      </div>
+
+      <div class="ctrl-grid-3">
+        <div class="ctrl-mini">
+          <div class="ctrl-label-row"><span>Prior steps</span><b id="live-steps-val">16</b></div>
+          <div class="pill-bar compact">
+            <button class="pill-btn" data-live-steps="8" type="button">8</button>
+            <button class="pill-btn" data-live-steps="12" type="button">12</button>
+            <button class="pill-btn active" data-live-steps="16" type="button">16</button>
+          </div>
+        </div>
+        <div class="ctrl-mini">
+          <div class="ctrl-label-row"><label for="live-cfg">CFG <i>ω</i></label><b id="live-cfg-val">3.50</b></div>
+          <input id="live-cfg" type="range" min="1.0" max="5.0" step="0.25" value="3.5">
+        </div>
+        <div class="ctrl-mini">
+          <div class="ctrl-label-row"><label for="live-tau">Noise <i>τ<sub>w</sub></i></label><b id="live-tau-val">0.85</b></div>
+          <input id="live-tau" type="range" min="0.00" max="1.00" step="0.05" value="0.85">
+        </div>
+      </div>
+
+      <div class="telemetry-row">
+        <span class="t-chip" id="stat-backend">Engine: Not loaded (0 MB)</span>
+        <span class="t-chip" id="stat-prior">Prior: —</span>
+        <span class="t-chip" id="stat-render">Render: —</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ #2 STATE INTERPOLATION (9 THREE-ANCHOR CLOSED LOOPS) -->
+<div class="container main wide" id="traversal">
+  <h1>Interpolating in 17-token state space</h1>
+  <p class="text">With patch noise <i>w</i> fixed, spherical interpolation (SLERP) across three 17-token scene states reorganizes species, terrain, and 3D pose continuously along a closed trajectory without double-exposure ghosting.</p>
+
+  <div class="grid grid-3" style="margin-top:1.15rem;">
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Golden Retriever → Tiger → Panda</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-species.jpg?v=20261231c" data-src="static/videos/rollout-species.mp4?v=20261231c"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Arctic Wolf → Red Fox → Lion</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-predators.jpg?v=20261231p" data-src="static/videos/rollout-predators.mp4?v=20261231p"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Flamingo → Macaw → Toucan</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-avian.jpg?v=20261231c" data-src="static/videos/rollout-avian.mp4?v=20261231c"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Snowy Alp → Volcano → Reef</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-terrain.jpg?v=20261231c" data-src="static/videos/rollout-terrain.mp4?v=20261231c"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Seashore → Cliff → Lakeside</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-coast.jpg?v=20261231p" data-src="static/videos/rollout-coast.mp4?v=20261231p"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Castle → Lighthouse → Dome</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-arch.jpg?v=20261231e" data-src="static/videos/rollout-arch.mp4?v=20261231e"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Giant Panda poses</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-pose3d.jpg?v=20261231c" data-src="static/videos/rollout-pose3d.mp4?v=20261231c"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Golden Retriever poses</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-canine3d.jpg?v=20261231e" data-src="static/videos/rollout-canine3d.mp4?v=20261231e"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band purple">
+      <p class="group-head ours"><span>Bengal Tiger poses</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/rollout-tiger3d.jpg?v=20261231p" data-src="static/videos/rollout-tiger3d.mp4?v=20261231p"></video>
+    </div></figure>
+  </div>
+</div>
+
+<!-- ============================================================ #3 NOISE CONTROL (2x3 FIX ŝ · VARY OUTER w) -->
+<div class="container main wide" id="control">
+  <h1>Separating global state from local patch noise</h1>
+  <p class="text">Global layout and semantics live in the 17-token state <span class="pill-s">ŝ</span>, while fine texture comes from spatial <span class="pill-w">patch noise w</span>. Across all six scenes below, <span class="pill-s">ŝ</span> and the foreground subject patches stay fixed while outer <span class="pill-w">patch noise w</span> sweeps continuously along a 6-second Gaussian circle.</p>
+
+  <div class="grid grid-3" style="margin-top:1.15rem;">
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Mallard · Water ripples</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-mallard-bg.jpg?v=20261231v" data-src="static/videos/control-mallard-bg.mp4?v=20261231w"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Lighthouse · Ocean waves</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-lighthouse-bg.jpg?v=20261231p" data-src="static/videos/control-lighthouse-bg.mp4?v=20261231w"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Volcano · Plume &amp; sky</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-volcano-bg.jpg?v=20261231p" data-src="static/videos/control-volcano-bg.mp4?v=20261231w"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Macaw · Canopy foliage</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-macaw-bg.jpg?v=20261231s" data-src="static/videos/control-macaw-bg.mp4?v=20261231w"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Red Fox · Woodland</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-redfox-bg.jpg?v=20261231p" data-src="static/videos/control-redfox-bg.mp4?v=20261231w"></video>
+    </div></figure>
+    <figure class="rollout"><div class="card-band blue">
+      <p class="group-head seed"><span>Retriever · Golden grass</span></p>
+      <video class="media square" muted loop playsinline preload="none" poster="static/posters/control-retriever-bg.jpg?v=20261231p" data-src="static/videos/control-retriever-bg.mp4?v=20261231w"></video>
+    </div></figure>
+  </div>
+
+  <div class="demo-shell diag-tab-card" style="margin-top:1.45rem;">
+    <div class="demo-top" style="margin-bottom:0.8rem;">
+      <div class="pill-bar">
+        <button class="pill-btn active" data-diag-tab="draws" type="button">Deterministic vs. Stochastic</button>
+        <button class="pill-btn" data-diag-tab="pmf" type="button">vs. 1-Step Pixel DiT (pMF)</button>
+        <button class="pill-btn" data-diag-tab="sdvae" type="button">vs. SD-VAE (620 GFLOPs)</button>
+      </div>
+    </div>
+
+    <div data-diag-pane="draws">
+      <div class="col-strip cols-6">
+        <span>Deterministic</span><span>Seed 1</span><span>Seed 2</span><span>Seed 3</span><span class="accent-col">Vary outer w</span><span>Vary all w</span>
+      </div>
+      <img class="clean-img zoomable" src="static/figures/local_texture_control_6rows.webp?v=20261231v" alt="Deterministic blur versus stochastic patch-noise draws and 16-sample std heatmaps across six natural scenes">
+      <p class="caption" style="margin:0.65rem 0 0;">Across mallard, lighthouse, volcano, macaw, red fox, and retriever scenes, deterministic decoding blurs fine structure. Resampling <i>w</i> outside the dashed subject mask varies ripples, clouds, ash plumes, foliage, and grass while keeping the subject locked (purple in the 16-sample std map).</p>
+    </div>
+
+    <div data-diag-pane="pmf" hidden>
+      <div class="grid grid-2" style="gap:0.85rem;">
+        <div>
+          <div class="fig-head accent">GiR (0.90 DINOv2 cos.)</div>
+          <div class="col-strip cols-5"><span>Box</span><span>Out 1</span><span>Out 2</span><span>Out 3</span><span class="accent-col">16-std</span></div>
+          <img class="clean-img zoomable" src="static/figures/gir_bg_resample_left.webp?v=20261231c" alt="GiR outer-background resampling">
+        </div>
+        <div>
+          <div class="fig-head">pMF-B/16 (0.54 DINOv2 cos.)</div>
+          <div class="col-strip cols-5"><span>Box</span><span>Out 1</span><span>Out 2</span><span>Out 3</span><span>16-std</span></div>
+          <img class="clean-img zoomable" src="static/figures/pmf_bg_resample_right.webp?v=20261231c" alt="pMF-B/16 outer-background resampling">
+        </div>
+      </div>
+      <p class="caption" style="margin:0.65rem 0 0;">Changing outer noise patches in a direct 1-step pixel DiT (<code>pMF-B/16</code>) shifts foreground pose and scale; conditioning on an explicit scene state in GiR holds the foreground steady.</p>
+    </div>
+
+    <div data-diag-pane="sdvae" hidden>
+      <div class="col-strip cols-6">
+        <span>Input</span><span>SD-VAE</span><span>SD-VAE |Δx|</span><span class="accent-col">GiR</span><span class="accent-col">GiR |Δx|</span><span class="accent-col">16-std</span>
+      </div>
+      <img class="clean-img zoomable" src="static/figures/sdvae_vs_gir_recon.webp?v=20261231c" alt="SD-VAE pixel copying versus GiR scene-consistent rendering">
+      <p class="caption" style="margin:0.65rem 0 0;">SD-VAE copies input pixels using 620 GFLOPs per decode pass. GiR relaxes exact pixel matching to preserve scene structure at 49.5 GFLOPs.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ #4 256 -> 512 (12 CLASSES x 3 SAMPLES EACH) -->
+<div class="container main wide" id="transfer">
+  <div class="sec-head-flex">
+    <div>
+      <p class="eyebrow">Resolution-Agnostic 17-Token State</p>
+      <h1>256×256 → 512×512 without retraining the prior</h1>
+    </div>
+    <div class="metric-chips">
+      <span class="m-chip">Prior retraining: <b>0 steps</b></span>
+      <span class="m-chip highlight">ImageNet-512 FID: <b>2.02</b> (2.32 at 1+1 NFE)</span>
+    </div>
+  </div>
+  <p class="text">Images at 512×512 pool down to the same 17-token scene state as 256×256 images, so the ImageNet-256 State Prior transfers directly with zero retraining. Fine-tuning only the renderer for 4 epochs scales output patches to 32×32 and reaches 2.02 FID on ImageNet-512 (below 600-ep DiT-XL/2 at 3.04, SiT-XL/2 at 2.62, and 1-NFE pMF-H/32 at 2.48).</p>
+
+  <div class="demo-shell ft512-shell">
+    <div class="demo-top" style="margin-bottom:0.5rem;">
+      <div class="demo-kicker" style="margin-bottom:0;">12 classes × 3 generated samples · drag slider to compare 256 vs. 512</div>
+      <span class="m-chip highlight" id="ft512-active-lbl">Bengal Tiger · Sample 1</span>
+    </div>
+    <div class="pill-bar compact" id="ft512-cls-bar" style="margin-bottom:0.75rem;">
+      <button class="pill-btn active" data-ft512-cls="tiger" data-ft512-label="Bengal Tiger" type="button">Tiger</button>
+      <button class="pill-btn" data-ft512-cls="macaw" data-ft512-label="Scarlet Macaw" type="button">Macaw</button>
+      <button class="pill-btn" data-ft512-cls="owl" data-ft512-label="Great Grey Owl" type="button">Grey Owl</button>
+      <button class="pill-btn" data-ft512-cls="panda" data-ft512-label="Giant Panda" type="button">Panda</button>
+      <button class="pill-btn" data-ft512-cls="redfox" data-ft512-label="Red Fox" type="button">Red Fox</button>
+      <button class="pill-btn" data-ft512-cls="retriever" data-ft512-label="Golden Retriever" type="button">Retriever</button>
+      <button class="pill-btn" data-ft512-cls="peacock" data-ft512-label="Peacock" type="button">Peacock</button>
+      <button class="pill-btn" data-ft512-cls="butterfly" data-ft512-label="Monarch Butterfly" type="button">Monarch</button>
+      <button class="pill-btn" data-ft512-cls="strawberry" data-ft512-label="Strawberries" type="button">Strawberries</button>
+      <button class="pill-btn" data-ft512-cls="volcano" data-ft512-label="Erupting Volcano" type="button">Volcano</button>
+      <button class="pill-btn" data-ft512-cls="castle" data-ft512-label="Medieval Castle" type="button">Castle</button>
+      <button class="pill-btn" data-ft512-cls="coral" data-ft512-label="Coral Reef" type="button">Coral Reef</button>
+    </div>
+
+    <!-- 3 distinct generated samples per class -->
+    <div class="ft512-sample-strip" aria-label="Three samples for selected class">
+      <button class="ft512-sample-btn active" data-ft512-slot="0" type="button">
+        <img id="ft512-s0-img" src="static/figures/ft512_3x/tiger_s0_thumb.webp?v=20261231e" alt="Sample 1">
+        <span>Sample 1</span>
+      </button>
+      <button class="ft512-sample-btn" data-ft512-slot="1" type="button">
+        <img id="ft512-s1-img" src="static/figures/ft512_3x/tiger_s1_thumb.webp?v=20261231e" alt="Sample 2">
+        <span>Sample 2</span>
+      </button>
+      <button class="ft512-sample-btn" data-ft512-slot="2" type="button">
+        <img id="ft512-s2-img" src="static/figures/ft512_3x/tiger_s2_thumb.webp?v=20261231e" alt="Sample 3">
+        <span>Sample 3</span>
+      </button>
+    </div>
+
+    <div class="curtain-grid">
+      <div class="curtain-card">
+        <div class="curtain-title"><span>Full scene (same ŝ)</span><span>Drag ↔</span></div>
+        <div class="curtain-stage" aria-label="Compare 256 versus 512 full scene">
+          <img class="img-before" id="ft512-full-256" src="static/figures/ft512_3x/tiger_s0_full256.webp?v=20261231e" alt="256x256 render">
+          <img class="img-after" id="ft512-full-512" src="static/figures/ft512_3x/tiger_s0_full512.webp?v=20261231e" alt="512x512 render">
+          <div class="curtain-line"></div>
+          <div class="curtain-knob">↔</div>
+          <span class="curtain-tag left">256×256</span>
+          <span class="curtain-tag right">512×512</span>
+        </div>
+      </div>
+
+      <div class="curtain-card">
+        <div class="curtain-title"><span>2× detail crop</span><span>32×32 patches</span></div>
+        <div class="curtain-stage" aria-label="Compare 256 versus 512 2x detail crop">
+          <img class="img-before" id="ft512-crop-256" src="static/figures/ft512_3x/tiger_s0_crop256.webp?v=20261231e" alt="256x256 crop">
+          <img class="img-after" id="ft512-crop-512" src="static/figures/ft512_3x/tiger_s0_crop512.webp?v=20261231e" alt="512x512 crop">
+          <div class="curtain-line"></div>
+          <div class="curtain-knob">↔</div>
+          <span class="curtain-tag left">256 (2×)</span>
+          <span class="curtain-tag right">512 (2×)</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ #5 UNIFIED ENCODERS, VIDEO & OOD ROBOTICS -->
+<div class="container main wide" id="encoders">
+  <div class="sec-head-flex">
+    <div>
+      <p class="eyebrow">Matched DiT-B/16 Renderers · Static ImageNet-1K Training Only</p>
+      <h1>Comparing frozen visual encoders on images, video, and OOD robotics</h1>
+    </div>
+  </div>
+  <p class="text">To compare representations fairly, every model in this section uses the same DiT-B/16 renderer architecture trained exclusively on static ImageNet-1K photos. Spatial self-supervised ViTs, video world models, and supervised CNNs all support sharp rendering, whereas text-aligned CLIP states lose spatial precision.</p>
+
+  <!-- Card 1: Symmetric 8-Encoder Static ImageNet-256 Comparison -->
+  <div class="demo-shell enc-shell">
+    <div class="demo-top" style="margin-bottom:0.75rem;">
+      <div class="pill-bar">
+        <button class="pill-btn active" data-enc-tab="gen" type="button">Generation (8 encoders)</button>
+        <button class="pill-btn" data-enc-tab="recon" type="button">4×4 state rendering (8 encoders)</button>
+      </div>
+      <span class="m-chip">Same column order · <b>DiT-B/16</b></span>
+    </div>
+
+    <div data-enc-pane="gen">
+      <div class="col-strip cols-8 enc-strip">
+        <span class="accent-col">DINOv3-B/16</span><span class="accent-col">V-JEPA 2.1-L</span><span class="accent-col">ResNet-50</span><span>DINOv2-S/14</span><span>DINOv1-B/16</span><span>DeiT-B/16</span><span>I-JEPA-H/14</span><span>CLIP-L/14</span>
+      </div>
+      <img class="clean-img zoomable" src="static/figures/unified_8enc_gen_4x8.webp?v=20261231e" alt="Class-conditional 256x256 generation across eight frozen encoders at matched DiT-B/16 scale">
+      <p class="caption" style="margin:0.65rem 0 0;">Class-conditional 256×256 samples (Macaw, Tiger, Castle, Volcano) generated by an 80k-step DiT-B prior paired with each encoder's DiT-B/16 renderer.</p>
+    </div>
+
+    <div data-enc-pane="recon" hidden>
+      <div class="col-strip cols-9 enc-strip">
+        <span>Input</span><span class="accent-col">DINOv3-B/16</span><span class="accent-col">V-JEPA 2.1-L</span><span class="accent-col">ResNet-50</span><span>DINOv2-S/14</span><span>DINOv1-B/16</span><span>DeiT-B/16</span><span>I-JEPA-H/14</span><span>CLIP-L/14</span>
+      </div>
+      <img class="clean-img zoomable" src="static/figures/unified_8enc_recon_4x9.webp?v=20261231e" alt="4x4 encoded state rendering across eight frozen encoders at matched DiT-B/16 scale">
+      <p class="caption" style="margin:0.65rem 0 0;">Held-out validation photos encoded to 4×4 (17 tokens) and rendered directly. V-JEPA 2.1-L receives a static two-frame clip <code>[x, x]</code>.</p>
+    </div>
+  </div>
+
+  <!-- Card 2: Frame-by-Frame Real Video (7 encoders, DiT-B/16, 3 fixed seeds per tab) -->
+  <div class="demo-shell enc-shell" style="margin-top:1.25rem;">
+    <div class="demo-top">
+      <div>
+        <div class="demo-kicker">Frame-by-frame video rendering · 17 tokens/frame · click any encoder for 3 fixed noise seeds</div>
+        <div class="pill-bar compact">
+          <button class="pill-btn active" data-dog-enc="wall" data-vid="static/videos/dog-multi-encoder-wall.mp4?v=20261231e" data-poster="static/posters/dog-multi-encoder-wall.jpg?v=20261231e" data-note="All 7 encoders decoded independently frame by frame at fixed patch noise w, with no temporal layers. Click any encoder tab above to compare three fixed noise seeds rendered from the same per-frame 17-token states." type="button">All 7 encoders (2×4)</button>
+          <button class="pill-btn" data-dog-enc="dinov3b" data-vid="static/videos/dog-enc-dinov3b.mp4?v=20261231f" data-poster="static/posters/dog-enc-dinov3b.jpg?v=20261231f" data-note="DINOv3-B/16 across 3 fixed noise seeds: all three columns share the same 17-token state per frame, keeping stride and head pose synchronized while sampling distinct grass and fur textures." type="button">DINOv3-B/16</button>
+          <button class="pill-btn" data-dog-enc="vjepa21" data-vid="static/videos/dog-enc-vjepa21.mp4?v=20261231f" data-poster="static/posters/dog-enc-vjepa21.jpg?v=20261231f" data-note="V-JEPA 2.1-L across 3 fixed noise seeds: two-frame video tubelets pooled to 17 tokens lock full-body motion while varying local grass and background detail across seeds." type="button">V-JEPA 2.1-L</button>
+          <button class="pill-btn" data-dog-enc="resnet50" data-vid="static/videos/dog-enc-resnet50.mp4?v=20261231f" data-poster="static/posters/dog-enc-resnet50.jpg?v=20261231f" data-note="ResNet-50 across 3 fixed noise seeds: 4×4 pooled conv features keep body trajectory aligned across seeds while redrawing local field texture." type="button">ResNet-50</button>
+          <button class="pill-btn" data-dog-enc="dinov2s" data-vid="static/videos/dog-enc-dinov2s.mp4?v=20261231f" data-poster="static/posters/dog-enc-dinov2s.jpg?v=20261231f" data-note="DINOv2-S/14 across 3 fixed noise seeds: 17 × 384D tokens preserve running gait across all three draws while sampling different local grass patterns." type="button">DINOv2-S/14</button>
+          <button class="pill-btn" data-dog-enc="dinov1b" data-vid="static/videos/dog-enc-dinov1b.mp4?v=20261231f" data-poster="static/posters/dog-enc-dinov1b.jpg?v=20261231f" data-note="DINOv1-B/16 across 3 fixed noise seeds: ImageNet-1K self-supervised features keep silhouette motion aligned across seeds while varying background detail." type="button">DINOv1-B/16</button>
+          <button class="pill-btn" data-dog-enc="ijepah" data-vid="static/videos/dog-enc-ijepah.mp4?v=20261231f" data-poster="static/posters/dog-enc-ijepah.jpg?v=20261231f" data-note="I-JEPA-H/14 across 3 fixed noise seeds: ImageNet-1K masked-prediction states lock coarse body motion while allowing local coat and grass variation across seeds." type="button">I-JEPA-H/14</button>
+          <button class="pill-btn" data-dog-enc="clipl" data-vid="static/videos/dog-enc-clipl.mp4?v=20261231f" data-poster="static/posters/dog-enc-clipl.jpg?v=20261231f" data-note="CLIP-L/14 across 3 fixed noise seeds: because caption-aligned tokens leave spatial coordinates under-specified, different noise seeds shift limb placement and coat hue." type="button">CLIP-L/14</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="wide-video-frame" id="dog-video-wrap">
+      <video id="dog-enc-video" class="media auto-aspect" muted loop playsinline preload="none" poster="static/posters/dog-multi-encoder-wall.jpg?v=20261231e" data-src="static/videos/dog-multi-encoder-wall.mp4?v=20261231e"></video>
+    </div>
+    <p class="demo-note" id="dog-enc-note">All 7 encoders decoded independently frame by frame at fixed patch noise w, with no temporal layers. Click any encoder tab above to compare three fixed noise seeds rendered from the same per-frame 17-token states.</p>
+  </div>
+
+  <!-- Card 3: Zero-Shot OOD LIBERO-10 Robotics (0 GiR-XL) -->
+  <div class="demo-shell enc-shell ood-shell" style="margin-top:1.25rem;">
+    <div class="demo-top">
+      <div>
+        <div class="demo-kicker">Zero-shot out-of-distribution robotics · 0 robot or simulation training images</div>
+        <div class="pill-bar compact">
+          <button class="pill-btn active" data-libero-ep="microwave" data-vid="static/videos/libero-ood-microwave.mp4?v=20261231e" data-poster="static/posters/libero-ood-microwave.jpg?v=20261231e" data-note="Task: place mug inside microwave and close door. All renderers were trained only on ImageNet-1K photos; 4×4 tracks the arm and door, and 16×16 sharpens the gripper and mug handle." type="button">Microwave &amp; mug</button>
+          <button class="pill-btn" data-libero-ep="stove" data-vid="static/videos/libero-ood-stove.mp4?v=20261231e" data-poster="static/posters/libero-ood-stove.jpg?v=20261231e" data-note="Task: switch on stove burner and place moka pot on it. Even at 4×4 (17 tokens), DINOv3-B/16 captures the burner turning red mid-episode." type="button">Stove &amp; moka pot</button>
+          <button class="pill-btn" data-libero-ep="drawer" data-vid="static/videos/libero-ood-drawer.mp4?v=20261231e" data-poster="static/posters/libero-ood-drawer.jpg?v=20261231e" data-note="Task: place black bowl inside bottom drawer and close it. One frozen multi-grid DINOv3-B/16 renderer accepts both 4×4 and 16×16 tokens zero-shot." type="button">Cabinet drawer &amp; bowl</button>
+          <button class="pill-btn" data-libero-ep="mugs" data-vid="static/videos/libero-ood-mugs.mp4?v=20261231e" data-poster="static/posters/libero-ood-mugs.jpg?v=20261231e" data-note="Task: place two mugs onto plates. Fixed patch noise w keeps tabletop woodgrain steady across frames." type="button">Two mugs on plates</button>
+        </div>
+      </div>
+      <span class="m-chip highlight">0 LIBERO training frames</span>
+    </div>
+
+    <div class="wide-video-frame libero-frame">
+      <video id="libero-ood-video" class="media auto-aspect" muted loop playsinline preload="none" poster="static/posters/libero-ood-microwave.jpg?v=20261231e" data-src="static/videos/libero-ood-microwave.mp4?v=20261231e"></video>
+    </div>
+    <p class="demo-note" id="libero-ood-note">Task: place mug inside microwave and close door. All renderers were trained only on ImageNet-1K photos; 4×4 tracks the arm and door, and 16×16 sharpens the gripper and mug handle.</p>
+  </div>
+</div>
+
+<!-- ============================================================ #6 GRANULARITY & ARCHITECTURE -->
+<div class="container main wide" id="idea">
+  <h1>Spatial grid size: rendering vs. generation</h1>
+  <p class="text">Under a fixed prior budget, denser feature grids lower ground-truth rendering FID all the way through <code>16×16</code>, yet make the state space harder for the generative prior to sample. End-to-end generation peaks at a 4×4 average-pooled grid (17 tokens).</p>
+
+  <div class="demo-shell enc-shell">
+    <div class="demo-top">
+      <div class="pill-bar compact">
+        <button class="pill-btn" data-mg-grid="1x1" type="button">1×1 (2 tok)</button>
+        <button class="pill-btn" data-mg-grid="2x2" type="button">2×2 (5 tok)</button>
+        <button class="pill-btn sweet active" data-mg-grid="4x4" type="button">4×4 (17 tok, best gFID)</button>
+        <button class="pill-btn" data-mg-grid="8x8" type="button">8×8 (65 tok)</button>
+        <button class="pill-btn" data-mg-grid="16x16" type="button">16×16 (257 tok)</button>
+      </div>
+      <div class="metric-chips">
+        <span class="m-chip">rFID: <b id="mg-chip-rfid">3.34</b></span>
+        <span class="m-chip highlight">gFID: <b id="mg-chip-gfid">2.77</b></span>
+      </div>
+    </div>
+
+    <div class="mg-layout">
+      <div class="mg-scenes">
+        <div>
+          <div class="mg-col-title">Input photo</div>
+          <div class="mg-stack">
+            <img src="static/figures/mg_ref_s0.webp?v=20261231c" alt="Reference dog">
+            <img src="static/figures/mg_ref_s1.webp?v=20261231c" alt="Reference spider">
+            <img src="static/figures/mg_ref_s2.webp?v=20261231c" alt="Reference fox">
+          </div>
+        </div>
+        <div>
+          <div class="mg-col-title active-col" id="mg-active-title">4×4 (17 tokens)</div>
+          <div class="mg-stack active-stack">
+            <img id="mg-active-s0" src="static/figures/mg_4x4_s0.webp?v=20261231c" alt="Selected grid dog">
+            <img id="mg-active-s1" src="static/figures/mg_4x4_s1.webp?v=20261231c" alt="Selected grid spider">
+            <img id="mg-active-s2" src="static/figures/mg_4x4_s2.webp?v=20261231c" alt="Selected grid fox">
+          </div>
+        </div>
+        <div>
+          <div class="mg-col-title">16×16 (257)</div>
+          <div class="mg-stack">
+            <img src="static/figures/mg_16x16_s0.webp?v=20261231c" alt="16x16 dog">
+            <img src="static/figures/mg_16x16_s1.webp?v=20261231c" alt="16x16 spider">
+            <img src="static/figures/mg_16x16_s2.webp?v=20261231c" alt="16x16 fox">
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <img class="figure zoomable" src="static/figures/fig_online_convergence.webp?v=20261231c" alt="Grid granularity rFID vs gFID curve and frozen-prior renderer convergence">
+        <p class="caption" style="margin: 0.65rem 0 0;"><b>(a)</b> Ground-truth rFID falls monotonically to 16×16, while end-to-end gFID bottoms out at 4×4. <b>(b)</b> With the 4×4 prior frozen, multi-grid renderer training lowers gFID from epoch 5 to 100.</p>
+      </div>
+    </div>
+    <p class="demo-note" id="mg-note">4×4 (17 tokens) fixes global pose and layout while leaving fur, web, and grass detail to stochastic rendering.</p>
+  </div>
+</div>
+
+<!-- ============================================================ #7 BENCHMARK -->
+<div class="container main wide" id="comparison">
+  <h1>ImageNet-256 system comparison</h1>
+  <p class="text">Running iterative sampling on 17 scene tokens lets GiR-B reach 2.31 FID at 310 images/s with about one-fifth the FLOPs of an SD-VAE decode pass alone. Distilling the prior to one step (1 + 1 NFE) reaches 2.59 FID at 786 images/s.</p>
+
+  <div class="flops-bars">
+    <div class="fb-row">
+      <span class="fb-lbl">SD-VAE decode alone <i>(0 generation steps)</i></span>
+      <div class="fb-track"><div class="fb-fill gray" style="width:100%"></div></div>
+      <span class="fb-val">620.0 GFLOPs</span>
+    </div>
+    <div class="fb-row">
+      <span class="fb-lbl"><b>GiR-B</b> <i>(16-step prior + renderer · 2.31 FID · 310 img/s)</i></span>
+      <div class="fb-track"><div class="fb-fill purple" style="width:20.6%"></div></div>
+      <span class="fb-val accent">127.8 GFLOPs (4.9× less)</span>
+    </div>
+    <div class="fb-row">
+      <span class="fb-lbl"><b>GiR-B distilled</b> <i>(1+1 NFE · 2.59 FID · 786 img/s)</i></span>
+      <div class="fb-track"><div class="fb-fill teal" style="width:8.5%"></div></div>
+      <span class="fb-val teal">52.5 GFLOPs (11.8× less)</span>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="results">
+      <thead>
+        <tr>
+          <th>Method</th>
+          <th class="l">Inference Modules</th>
+          <th>Params</th>
+          <th>NFE</th>
+          <th>Epochs</th>
+          <th>GFLOPs ↓</th>
+          <th>50K gFID ↓</th>
+          <th>IS ↑</th>
+          <th>Prec./Rec.</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="group-row"><td colspan="9">Larger-scale &amp; representation-decoder reference generators (&gt;500M parameters)</td></tr>
+        <tr style="opacity:0.62"><td>MeanFlow-XL/2</td><td class="l">DiT-XL/2 + SD-VAE</td><td>724M</td><td>1 + 1</td><td>240</td><td>848.8</td><td>3.43</td><td>247.5</td><td>—</td></tr>
+        <tr style="opacity:0.62"><td>DiT-XL/2</td><td class="l">DiT-XL/2 + SD-VAE</td><td>724M</td><td>250×2 + 1</td><td>1,400</td><td>119,220</td><td>2.27</td><td>278.2</td><td>0.83/0.57</td></tr>
+        <tr style="opacity:0.62"><td>RCG-G (MAGE-L, uncond.)</td><td class="l">RDM + MAGE-L + VQGAN</td><td>502M</td><td>250 + 20 + 1</td><td>200+800</td><td>—</td><td>2.15</td><td>253.4</td><td>0.81/0.53</td></tr>
+        <tr style="opacity:0.62"><td>SiT-XL/2</td><td class="l">SiT-XL/2 + SD-VAE</td><td>724M</td><td>250×2 + 1</td><td>1,400</td><td>119,220</td><td>2.06</td><td>270.3</td><td>0.82/0.59</td></tr>
+        <tr style="opacity:0.62"><td>RepTok-L</td><td class="l">Mixer + DiT-XL/2 + SD-VAE</td><td>1,240M</td><td>40×2 + 25 + 1</td><td>90+200</td><td>~6,600</td><td>1.88</td><td>—</td><td>—</td></tr>
+        <tr style="opacity:0.62"><td>PoolDINO (4×4, unguided / IG)</td><td class="l">DiT<sup>DH</sup>-XL + ViT-XL</td><td>1,254M</td><td>100 + 1</td><td>80</td><td>4,685</td><td>8.16 / 1.44</td><td>132.7 / 247.1</td><td>—</td></tr>
+        <tr style="opacity:0.62"><td>RAE-XL</td><td class="l">DiT<sup>DH</sup>-XL + ViT-XL</td><td>1,254M</td><td>50 + 1</td><td>800</td><td>~14,750</td><td>1.51</td><td>242.9</td><td>0.79/0.63</td></tr>
+        <tr style="opacity:0.62"><td>REPA-XL/2</td><td class="l">SiT-XL/2 + SD-VAE</td><td>724M</td><td>250×2 + 1*</td><td>800</td><td>~101,400</td><td>1.42</td><td>305.7</td><td>0.80/0.65</td></tr>
+        <tr class="group-row"><td colspan="9">Base-scale multi-step generators (unguided, 80 epochs)</td></tr>
+        <tr><td>DiT-B/2</td><td class="l">DiT-B/2 + SD-VAE</td><td>180M</td><td>250 + 1</td><td>80</td><td>12,125</td><td>43.47</td><td>—</td><td>—</td></tr>
+        <tr><td>SiT-B/2</td><td class="l">SiT-B/2 + SD-VAE</td><td>180M</td><td>250 + 1</td><td>80</td><td>12,125</td><td>33.02</td><td>43.7</td><td>0.53/0.63</td></tr>
+        <tr><td>REPA-B/2</td><td class="l">SiT-B/2 + SD-VAE</td><td>180M</td><td>250 + 1</td><td>80</td><td>12,125</td><td>24.40</td><td>59.9</td><td>0.59/<span class="best">0.65</span></td></tr>
+        <tr><td>RAE-B</td><td class="l">DiT<sup>DH</sup>-B + ViT-XL</td><td>709M</td><td>50 + 1</td><td>80</td><td>~5,190</td><td>3.38</td><td>—</td><td>—</td></tr>
+        <tr class="group-row"><td colspan="9">Base-scale 1-step and 2-NFE generators (no classifier-free guidance)</td></tr>
+        <tr><td>MeanFlow-B/2</td><td class="l">DiT-B/2 + SD-VAE</td><td>180M</td><td>1 + 1</td><td>240</td><td>663.6</td><td>6.17</td><td>—</td><td>—</td></tr>
+        <tr><td>pMF-B/16</td><td class="l">DiT-B/16</td><td>119M</td><td>1</td><td>320</td><td>68.0</td><td>3.12</td><td>254.6</td><td>—</td></tr>
+        <tr><td>Drifting-B/16</td><td class="l">DiT-B/16</td><td>134M</td><td>1</td><td>640</td><td>~55.0</td><td>1.76</td><td>299.7</td><td>—</td></tr>
+        <tr><td>R3GAN2-L</td><td class="l">ConvNet + FLUX.2-AE</td><td>181M</td><td>1 + 1</td><td>1,560</td><td>~730.0</td><td>1.52</td><td>—</td><td><span class="best">0.82</span>/0.60</td></tr>
+        <tr><td>Priming-B</td><td class="l">DiT-B/16</td><td class="best">115M</td><td>1</td><td>160+</td><td>~66.0</td><td class="best">1.38</td><td>—</td><td>0.78/0.62</td></tr>
+        <tr class="group-row"><td colspan="9">GiR (ours): Frozen Multi-Grid DiT-B/16 Renderer (49.5G, 80 ep, m=4 training draws) + Independent State Prior (+22M frozen Φ in training)</td></tr>
+        <tr class="ours"><td>GiR-B (unguided)</td><td class="l">DiT-B + DiT-B/16</td><td>262M</td><td>16 + 1</td><td>80</td><td>97.7</td><td>4.55</td><td>166.2</td><td>0.79/0.58</td></tr>
+        <tr class="ours"><td>GiR-L (unguided)</td><td class="l">DiT-L + DiT-B/16</td><td>592M</td><td>16 + 1</td><td>80</td><td>220.4</td><td>3.80</td><td>190.1</td><td>0.80/0.58</td></tr>
+        <tr class="ours"><td>GiR-B (distilled, 786 img/s)</td><td class="l">DiT-B + DiT-B/16</td><td>262M</td><td>1 + 1</td><td>80</td><td class="best">52.5</td><td>2.59</td><td>292.6</td><td>0.78/0.60</td></tr>
+        <tr class="ours"><td>GiR-S</td><td class="l">DiT-S + DiT-B/16</td><td>164M</td><td>16×2 + 1*</td><td>80</td><td>69.0</td><td>3.90</td><td>231.8</td><td>0.77/0.56</td></tr>
+        <tr class="ours"><td>GiR-B (310 img/s)</td><td class="l">DiT-B + DiT-B/16</td><td>262M</td><td>16×2 + 1*</td><td>80</td><td>127.8</td><td>2.31</td><td>301.6</td><td>0.78/0.61</td></tr>
+        <tr class="ours"><td>GiR-L</td><td class="l">DiT-L + DiT-B/16</td><td>592M</td><td>16×2 + 1*</td><td>80</td><td>327.2</td><td>2.23</td><td class="best">324.7</td><td>0.77/0.62</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid grid-2 bench-vid-grid">
+    <figure class="rollout">
+      <div class="card-band purple">
+        <p class="group-head ours"><span>1× RTX 4090 · 310 &amp; 786 img/s vs. 2.7 img/s</span><span>bf16</span></p>
+        <video class="media wide16x9" muted loop playsinline preload="none" poster="static/posters/v2-realtime-race-3col.jpg?v=20261231s" data-src="static/videos/v2-realtime-race-3col.mp4?v=20261231s"></video>
+        <p class="caption" style="margin: 0.45rem 0 0; font-size: 0.8rem;">In 5 s of <code>bf16</code> sampling, 250-step DiT-XL/2 + SD-VAE finishes 13 images while undistilled 16-step GiR-B finishes 1,550 (2.31 FID) and distilled 2-pass GiR-B finishes 3,928 (2.59 FID).</p>
+      </div>
+    </figure>
+    <figure class="rollout">
+      <div class="card-band purple">
+        <p class="group-head ours"><span>Fixed-(w, s) training · 5 → 100 epochs</span><span>GiR-B</span></p>
+        <video id="video-v4-evol" class="media wide16x9" muted loop playsinline preload="none" poster="static/posters/v4-epoch-convergence.jpg?v=20261231c" data-src="static/videos/v4-epoch-convergence.mp4?v=20261231c"></video>
+        <p class="caption" style="margin: 0.45rem 0 0; font-size: 0.8rem;">At fixed <code>(w, ŝ)</code>, textures sharpen steadily from 5 to 100 epochs without drifting in layout.</p>
+      </div>
+    </figure>
+  </div>
+</div>
+
+<!-- ============================================================ BIBTEX -->
+<div class="container main" id="bibtex">
+  <h1>BibTeX</h1>
+  <div class="bib-wrap">
+    <button class="button ghost copy" data-copy="bib-code">Copy</button>
+    <pre class="bib" id="bib-code">@article{ng2026gir,
+  title   = {Image Generation Is Not Pixel Reconstruction},
+  author  = {Ng, Kam Woh and Hew, Zhong Ken and Chan, Chee Seng},
+  journal = {arXiv preprint},
+  year    = {2026}
+}</pre>
+  </div>
+</div>
+
+<footer>
+  <div class="footer-inner">
+    <p>Generated images and video frames on this page are produced by the Generative Renderer unless labeled as an input or baseline. Diagnostic panels and videos use fixed evaluation seeds.</p>
+    <div class="footer-right">
+      <span class="pv-pill" id="page-views-pill" hidden title="Live page views &amp; unique visitors">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span><b id="pv-views">—</b> <span id="pv-views-lbl">views</span></span>
+        <span class="pv-dot">·</span>
+        <span><b id="pv-visitors">—</b> <span id="pv-visitors-lbl">visitors</span></span>
+      </span>
+      <a href="#top">Back to top ↑</a>
+    </div>
+  </div>
+</footer>
+
+<div class="lightbox" id="lightbox">
+  <img id="lightbox-img" alt="Zoomed figure">
+  <video id="lightbox-vid" muted loop playsinline controls hidden></video>
+</div>
+
+<script src="static/js/main.js?v=20261231x"></script>
+</body>
+</html>
